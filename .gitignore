@@ -1,0 +1,17 @@
+# Library outputs and scratch files
+reference-libraries/
+work/
+*.tar.gz
+*.zip
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
