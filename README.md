@@ -12,6 +12,16 @@ It does not stop at a handful of small examples. It:
 - generates **thumbnails and contact sheets**, plus a **filterable reference-board Page**;
 - enforces quality gates deterministically with `libtool.py` (resolution floor, duplicate and near-duplicate detection).
 
+## v1.1 hardening
+
+v1.1 adds five guardrails learned from real library runs:
+
+- **Brief gating:** the bot sends the 5-line brief and pauses for confirmation before a long build, unless you tell it to start immediately. The brief distinguishes broad domains (100–300+ items in per-facet batches) from single-object / 3D subjects (30–60+ views plus an angle-coverage matrix).
+- **Checkpoint budgets:** at most 8–10 minutes of scouting per batch, then `libtool.py ingest` commits the verified candidates before any further searching.
+- **Strict machine hygiene:** all scratch files, temporary videos, and helper binaries stay in `/workspace/reference-libraries/<topic-slug>/work/` on the bot's computer, never on your machines; `work/` is excluded from syncs.
+- **`0644` permissions:** `libtool.py` sets every file it writes (`index.csv`, `catalog.json`, media copies, thumbnails, contact sheets, ingest reports) to `0644`, and newly created library folders to `0755`, so self-hosted viewers and containers can read them.
+- **Deterministic audit reporting:** reported counts, resolution bands, duplicates, and exception IDs come from `libtool.py audit` output, never from memory.
+
 ## Quick Start (One-Prompt Install for Grok Bot)
 
 Send this to your Grok Bot, replacing `<repo-url>` with this repository's GitHub URL:

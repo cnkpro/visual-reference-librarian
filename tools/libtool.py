@@ -217,14 +217,45 @@ def read_index(library_dir: str) -> tuple[list[str], list[dict]]:
     return fields, rows
 
 
+OUTPUT_MODE = 0o644  # world-readable so self-hosted viewers/containers can read outputs
+
+
+def make_readable(path: str) -> None:
+    """Force an output file to 0644 (mkstemp creates 0600; copy2 keeps source modes)."""
+    try:
+        os.chmod(path, OUTPUT_MODE)
+    except OSError as exc:
+        eprint(f"warning: could not chmod 0644 {path}: {exc}")
+
+
+def ensure_dir(path: str) -> None:
+    """Create missing directories (and their new parents) as 0755 so viewers can traverse them."""
+    missing = []
+    d = os.path.abspath(path)
+    while d and not os.path.isdir(d):
+        missing.append(d)
+        parent = os.path.dirname(d)
+        if parent == d:
+            break
+        d = parent
+    os.makedirs(path, exist_ok=True)
+    for m in missing:
+        try:
+            os.chmod(m, 0o755)
+        except OSError as exc:
+            eprint(f"warning: could not chmod 0755 {m}: {exc}")
+
+
 def atomic_write(path: str, write_fn) -> None:
-    """Write via a temp file in the same directory, then os.replace."""
+    """Write via a temp file in the same directory, then os.replace, then chmod 0644."""
     d = os.path.dirname(os.path.abspath(path))
     fd, tmp = tempfile.mkstemp(prefix=".libtool-", dir=d)
     os.close(fd)
     try:
         write_fn(tmp)
+        os.chmod(tmp, OUTPUT_MODE)
         os.replace(tmp, path)
+        make_readable(path)
     except BaseException:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -464,7 +495,7 @@ def _max_numeric_id(values) -> int:
 
 def cmd_ingest(args) -> int:
     lib = args.library_dir
-    os.makedirs(lib, exist_ok=True)
+    ensure_dir(lib)
     try:
         batch = load_batch(args.batch_json)
     except Exception as exc:  # noqa: BLE001
@@ -586,14 +617,16 @@ def cmd_ingest(args) -> int:
         dest_rel = "media/" + stem + ext
         thumb_rel = "thumbs/" + stem + ".jpg"
 
-        os.makedirs(media_dir, exist_ok=True)
-        os.makedirs(thumbs_dir, exist_ok=True)
+        ensure_dir(media_dir)
+        ensure_dir(thumbs_dir)
         shutil.copy2(src, os.path.join(lib, dest_rel))  # byte-identical copy keeps sha256 valid
+        make_readable(os.path.join(lib, dest_rel))
         rgb = _flatten(im)
         tw = THUMB_WIDTH
         th = max(1, round(rgb.height * tw / rgb.width))
         rgb.resize((tw, th), Image.Resampling.LANCZOS).save(
             os.path.join(lib, thumb_rel), "JPEG", quality=85, optimize=True)
+        make_readable(os.path.join(lib, thumb_rel))
 
         supplied_pal = str(c.get("palette_hex") or "").strip()
         palette = supplied_pal or " ".join(dominant_palette(im, 5))
@@ -668,7 +701,7 @@ def cmd_ingest(args) -> int:
         atomic_write(catalog_path, _wc)
 
     rep_dir = args.report_dir or os.path.join(lib, "ingest-reports")
-    os.makedirs(rep_dir, exist_ok=True)
+    ensure_dir(rep_dir)
     stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     batch_name = slugify(os.path.splitext(os.path.basename(args.batch_json))[0])
     rep_json = os.path.join(rep_dir, f"ingest-{stamp}-{batch_name}.json")
@@ -693,6 +726,8 @@ def cmd_ingest(args) -> int:
         fh.write("\n## Rejected\n\n| Batch # | Candidate | Reason |\n|---|---|---|\n")
         for r in rejected:
             fh.write(f"| {r.get('batch_index')} | {str(r.get('title', r.get('candidate', ''))).replace('|', '/')} | {str(r['reason']).replace('|', '/')} |\n")
+    make_readable(rep_json)
+    make_readable(rep_md)
 
     if args.json:
         print(json.dumps(summary, indent=2, ensure_ascii=False))
@@ -797,8 +832,9 @@ def build_sheet(lib: str, entries: list[dict], out_path: str, cols: int, thumb_w
         # facet on its own line under the title block (fixed position keeps rows aligned)
         fy = y + cell_img_h + pad // 3 + id_h + 2 * line_h
         d.text((x, fy), _ellipsize(d, e.get("facet", ""), f_txt, thumb_w), fill=(105, 105, 105), font=f_txt)
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    ensure_dir(os.path.dirname(out_path))
     sheet.save(out_path, "JPEG", quality=88, optimize=True)
+    make_readable(out_path)
 
 
 def cmd_contact_sheets(args) -> int:
